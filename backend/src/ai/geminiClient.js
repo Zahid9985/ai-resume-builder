@@ -2,6 +2,26 @@ const { GoogleGenAI } = require('@google/genai');
 const { env } = require('../config/env');
 const { AppError } = require('../utils/AppError');
 
+function delay(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function getProviderStatus(error) {
+  const status = error?.status ?? error?.statusCode ?? error?.code;
+  const numeric = Number(status);
+  return Number.isFinite(numeric) ? numeric : undefined;
+}
+
+function getProviderMessage(error) {
+  if (typeof error?.message !== 'string') return '';
+  try {
+    const parsed = JSON.parse(error.message);
+    return parsed?.error?.message || error.message;
+  } catch {
+    return error.message;
+  }
+}
+
 function getGeminiClient() {
   if (!env.GEMINI_API_KEY) {
     throw new AppError('GEMINI_API_KEY is required for AI analysis and generation.', 503);
@@ -20,40 +40,46 @@ async function generateJsonFromGemini(prompt) {
 
   for (let index = 0; index < models.length; index += 1) {
     const model = models[index];
-    try {
-      const response = await client.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json'
+    const attempts = 3;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        const response = await client.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json'
+          }
+        });
+        if (typeof response.text !== 'string' || !response.text.trim()) {
+          throw new AppError('The AI service returned an empty response. Please try again.', 502);
         }
-      });
-      if (typeof response.text !== 'string' || !response.text.trim()) {
-        throw new AppError('The AI service returned an empty response. Please try again.', 502);
+        if (index > 0 || attempt > 1) {
+          console.info(`[Gemini] ${model} returned a response after fallback/retry attempt ${attempt}.`);
+        }
+        return response.text;
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+
+        const providerStatus = getProviderStatus(error);
+        const providerMessage = getProviderMessage(error);
+        lastError = { providerStatus, providerMessage };
+        const retryable = providerStatus === 429 || providerStatus === 503 ||
+          providerStatus >= 500 || providerStatus === undefined;
+
+        console.warn('[Gemini API issue]', {
+          status: providerStatus,
+          message: providerMessage || error.message,
+          model,
+          attempt,
+          retryable
+        });
+
+        if (retryable && attempt < attempts) {
+          await delay(1000 * 2 ** (attempt - 1));
+          continue;
+        }
+        break;
       }
-      if (index > 0) console.info(`[Gemini] Fallback model ${model} returned a response.`);
-      return response.text;
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-
-      // SDK versions expose HTTP status under different fields. Retry capacity
-      // and provider outages with the next configured model.
-      const providerStatus = Number(error.status ?? error.statusCode ?? error.code);
-      lastError = { providerStatus };
-      const retryable = providerStatus === 429 || providerStatus >= 500;
-      const hasFallback = index < models.length - 1;
-
-      console.error('[Gemini API error]', {
-        status: Number.isFinite(providerStatus) ? providerStatus : undefined,
-        message: error.message,
-        model
-      });
-
-      if (retryable && hasFallback) {
-        console.warn(`[Gemini] ${model} is unavailable; retrying with ${models[index + 1]}.`);
-        continue;
-      }
-      break;
     }
   }
 

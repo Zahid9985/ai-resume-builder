@@ -5,6 +5,23 @@ const api = axios.create({
   timeout: 120000
 });
 
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const config = error.config;
+    if (!config) throw error;
+    const shouldRetryNetwork = !error.response &&
+      String(config.url || '').startsWith('/resumes/');
+    const retryCount = config.__localRetryCount || 0;
+    if (shouldRetryNetwork && retryCount < 2) {
+      config.__localRetryCount = retryCount + 1;
+      await new Promise((resolve) => window.setTimeout(resolve, 500 * (retryCount + 1)));
+      return api(config);
+    }
+    throw error;
+  }
+);
+
 export async function uploadResume(file) {
   const formData = new FormData();
   formData.append('resume', file);
@@ -67,7 +84,7 @@ export async function downloadPdf(payload) {
 
 export function getErrorMessage(error) {
   if (error?.code === 'ERR_NETWORK' || (error?.request && !error?.response)) {
-    return 'Cannot reach the API on port 5000. Start or restart the backend. Restart the frontend on port 5173 only if its Vite configuration changed.';
+    return 'The local API is starting or temporarily unreachable. Wait a moment, then try again; the app will retry the connection automatically.';
   }
   const apiError = error?.response?.data?.error;
   if (apiError?.debug) return apiError.debug;
