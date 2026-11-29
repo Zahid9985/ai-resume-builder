@@ -45,6 +45,7 @@ async function generateResumePdf(resume, template) {
     });
     const page = await browser.newPage();
     await page.setContent(renderResumeHtml(resume, template), { waitUntil: 'networkidle0' });
+    await page.emulateMediaType('print');
     // Await before finally closes Chrome; returning the promise directly lets
     // the finally block terminate the browser while PDF generation is pending.
     const pdf = await page.pdf({

@@ -1,5 +1,6 @@
 export default function ResumePreview({ resume, template }) {
   const accent = template === 'modern' ? 'text-teal-700 border-teal-700' : template === 'compact' ? 'text-slate-700 border-slate-500' : 'text-blue-700 border-blue-700';
+  const links = (resume.contact.links || []).filter((link) => link.url);
   return (
     <article className="a4-preview mx-auto w-full max-w-[760px] overflow-hidden p-8 text-[10px] leading-normal text-slate-900 sm:text-xs">
       <header className={`border-b-2 pb-3 ${accent}`}>
@@ -8,6 +9,16 @@ export default function ResumePreview({ resume, template }) {
         <p className="mt-1 text-slate-600">
           {[resume.contact.email, resume.contact.phone, resume.contact.location].filter(Boolean).join(' | ')}
         </p>
+        {links.length ? (
+          <p className="mt-1 text-blue-700">
+            {links.map((link, index) => (
+              <span key={`${link.label}-${index}`}>
+                {index > 0 ? ' | ' : ''}
+                <a href={normalizePreviewUrl(link.url)} target="_blank" rel="noreferrer">{link.label || link.url}</a>
+              </span>
+            ))}
+          </p>
+        ) : null}
       </header>
       <PreviewSection title="Professional Summary" accent={accent}>
         <p>{resume.summary}</p>
@@ -46,6 +57,15 @@ export default function ResumePreview({ resume, template }) {
       </PreviewSection>
     </article>
   );
+}
+
+function normalizePreviewUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (/^mailto:/i.test(raw) || /^https?:\/\//i.test(raw)) return raw;
+  if (/^www\./i.test(raw)) return `https://${raw}`;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(raw)) return `https://${raw}`;
+  return raw;
 }
 
 function PreviewSection({ title, accent, children }) {

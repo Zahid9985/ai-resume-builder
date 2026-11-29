@@ -30,9 +30,11 @@ function BulletBlock({ title, items }) {
 export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [allowMissingSkills, setAllowMissingSkills] = useState(false);
+  const [showPermissionDialog, setShowPermissionDialog] = useState(false);
   const analysis = workflow.analysis;
 
-  async function handleGenerate() {
+  async function executeGenerate(addMissingSkills) {
     setError('');
     setLoading(true);
     try {
@@ -40,6 +42,7 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
         resumeText: workflow.resumeText,
         jobDescription: workflow.jobDescription,
         analysis,
+        addMissingSkills,
         masterResumeId: workflow.masterResumeId,
         analysisId: workflow.analysisId
       });
@@ -50,6 +53,14 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleGenerate() {
+    if (allowMissingSkills) {
+      setShowPermissionDialog(true);
+      return;
+    }
+    executeGenerate(false);
   }
 
   if (!analysis) {
@@ -105,12 +116,64 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
       {error ? <p className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p> : null}
 
       <div className="folio-analysis-footer mt-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <p>Next: shape a tailored draft, then make it yours.</p>
-        <Button variant="accent" onClick={handleGenerate} disabled={loading}>
-          <Wand2 size={18} />
-          {loading ? 'Generating Resume…' : 'Generate Tailored Resume'}
-        </Button>
+        <label className="flex max-w-xl items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={allowMissingSkills}
+            onChange={(event) => setAllowMissingSkills(event.target.checked)}
+          />
+          <span>
+            <strong className="block text-amber-900">Add missing skills only with my approval</strong>
+            Allow this tool to add missing job-description skills to the draft. Experience, achievements, degrees, and certifications will not be invented.
+          </span>
+        </label>
+        <div className="flex flex-col items-end gap-2">
+          <p>Next: shape a tailored draft, then make it yours.</p>
+          <Button variant="accent" onClick={handleGenerate} disabled={loading}>
+            <Wand2 size={18} />
+            {loading ? 'Generating Resume…' : 'Generate Tailored Resume'}
+          </Button>
+        </div>
       </div>
+
+      {showPermissionDialog ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="missing-skills-title">
+          <Panel className="w-full max-w-lg p-6">
+            <h3 id="missing-skills-title" className="text-xl font-black text-ink">Confirm missing-skill additions</h3>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              These skills appear in the job description and are not supported by your original resume:
+            </p>
+            <div className="mt-4 max-h-48 overflow-y-auto">
+              <TagList items={analysis.missingRequiredSkills} tone="warn" />
+            </div>
+            <p className="mt-4 text-sm font-semibold text-slate-700">
+              Do you allow them to be added as skills in the tailored draft?
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setShowPermissionDialog(false);
+                  setAllowMissingSkills(false);
+                  executeGenerate(false);
+                }}
+              >
+                No, keep factual
+              </Button>
+              <Button
+                variant="accent"
+                onClick={() => {
+                  setShowPermissionDialog(false);
+                  executeGenerate(true);
+                }}
+              >
+                Yes, add them
+              </Button>
+            </div>
+          </Panel>
+        </div>
+      ) : null}
     </main>
     </>
   );

@@ -66,6 +66,7 @@ export default function BuilderPage({ workflow, updateWorkflow, onBack }) {
             <TextInput label="Phone" value={resume.contact.phone} onChange={(value) => setField(['contact', 'phone'], value)} />
             <TextInput label="Location" value={resume.contact.location} onChange={(value) => setField(['contact', 'location'], value)} />
           </div>
+          <EditableLinks resume={resume} setResume={setResume} />
           <TextArea label="Summary" value={resume.summary} onChange={(value) => setField(['summary'], value)} rows={4} />
 
           <EditableSkills resume={resume} setResume={setResume} />
@@ -125,6 +126,30 @@ function SectionEditor({ title, onAdd, children }) {
       </div>
       {children}
     </div>
+  );
+}
+
+function EditableLinks({ resume, setResume }) {
+  const links = resume.contact.links || [];
+  return (
+    <SectionEditor
+      title="Links"
+      onAdd={() => setResume({
+        ...resume,
+        contact: {
+          ...resume.contact,
+          links: [...links, { label: '', url: '' }]
+        }
+      })}
+    >
+      {links.map((link, index) => (
+        <div key={index} className="mb-3 grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-2">
+          <TextInput label="Link label" value={link.label} onChange={(value) => setResume(updateAtPath(resume, ['contact', 'links', index, 'label'], value))} />
+          <TextInput label="URL" value={link.url} onChange={(value) => setResume(updateAtPath(resume, ['contact', 'links', index, 'url'], value))} />
+          <RemoveButton onClick={() => setResume(removeArrayItem(resume, ['contact', 'links'], index))} />
+        </div>
+      ))}
+    </SectionEditor>
   );
 }
 

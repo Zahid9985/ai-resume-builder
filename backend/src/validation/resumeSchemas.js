@@ -61,7 +61,8 @@ const analyzeRequestSchema = z.object({
 });
 
 const generateRequestSchema = analyzeRequestSchema.extend({
-  analysis: analysisResponseSchema.optional()
+  analysis: analysisResponseSchema.optional(),
+  addMissingSkills: z.boolean().default(false)
 });
 
 const pdfRequestSchema = z.object({

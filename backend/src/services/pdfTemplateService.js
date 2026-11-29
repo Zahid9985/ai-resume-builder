@@ -7,9 +7,20 @@ function escapeHtml(value) {
     .replace(/'/g, '&#039;');
 }
 
+function normalizeUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (/^mailto:/i.test(raw)) return `mailto:${raw.replace(/^mailto:/i, '').trim()}`;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^www\./i.test(raw)) return `https://${raw}`;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(raw)) return `https://${raw}`;
+  if (/^tel:/i.test(raw)) return raw;
+  return '';
+}
+
 function linkHtml(link) {
   const label = escapeHtml(link.label || link.url);
-  const url = escapeHtml(link.url || '');
+  const url = escapeHtml(normalizeUrl(link.url));
   if (!url) return '';
   return `<a href="${url}">${label}</a>`;
 }
@@ -105,4 +116,4 @@ function renderResumeHtml(resume, template = 'classic') {
 </html>`;
 }
 
-module.exports = { renderResumeHtml, escapeHtml };
+module.exports = { renderResumeHtml, escapeHtml, normalizeUrl };
