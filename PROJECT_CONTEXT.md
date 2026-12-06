@@ -94,7 +94,7 @@ The design aims to feel composed, readable, and focused on a candidate's story. 
 ## API surface
 
 - `GET /api/health` — basic health route.
-- `POST /api${API_URL}/api/resumes/upload` — multipart PDF/DOCX upload and text extraction.
+- `POST /api/resumes/upload` — multipart PDF/DOCX upload and text extraction.
 - `POST /api/resumes/analyze` — resume text plus job description to analysis.
 - `POST /api/resumes/generate` — resume text, job description, and optional analysis to tailored resume JSON.
 - `POST /api/resumes/pdf` — structured resume and template to a PDF download.
