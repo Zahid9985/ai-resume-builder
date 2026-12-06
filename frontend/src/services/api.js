@@ -26,7 +26,7 @@ export async function uploadResume(file) {
   const formData = new FormData();
   formData.append('resume', file);
   // Let the browser set multipart/form-data with its boundary parameter.
-  const response = await api.post('/resumes/upload', formData);
+  const response = await api.post('${API_URL}/api/resumes/upload', formData);
   return response.data.data;
 }
 

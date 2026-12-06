@@ -495,7 +495,7 @@ Example response:
 }
 ```
 
-### `POST /api/resumes/upload`
+### `POST /api${API_URL}/api/resumes/upload`
 
 Uploads and extracts a resume file.
 
@@ -509,7 +509,7 @@ Uploads and extracts a resume file.
 Example request:
 
 ```bash
-curl -X POST http://localhost:5000/api/resumes/upload \
+curl -X POST http://localhost:5000/api${API_URL}/api/resumes/upload \
   -F "resume=@resume.pdf"
 ```
 
