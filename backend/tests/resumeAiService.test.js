@@ -4,8 +4,13 @@ const {
   sanitizeSkillList,
   removeRequirementTextFromSkills,
   mergeApprovedMissingSkills,
-  classifySkillCategory
+  classifySkillCategory,
+  reconcileAnalysisSkills
 } = require('../src/ai/resumeAiService');
+const {
+  extractAtsSkillsFromText,
+  isSkillSupportedInText
+} = require('../src/services/atsSkillCatalog');
 const { getThinkingConfigForModel } = require('../src/ai/geminiClient');
 
 test('sanitizeSkillList filters filler phrases and deduplicates variants', () => {
@@ -33,11 +38,12 @@ test('sanitizeSkillList filters filler phrases and deduplicates variants', () =>
   ]);
 });
 
-test('removeRequirementTextFromSkills preserves approved skills inside standard categories', () => {
+test('removeRequirementTextFromSkills preserves approved skills and normalized variants inside standard categories', () => {
   const resume = {
     skills: [
-      { category: 'Languages', items: ['JavaScript', 'TypeScript', 'Python'] },
+      { category: 'Languages', items: ['JavaScript', 'TypeScript', 'Python', 'CSS3'] },
       { category: 'Frontend', items: ['React.js', 'Redux Toolkit'] },
+      { category: 'Backend', items: ['Node.js', 'REST APIs', 'Kubernetes'] },
       { category: 'User-Approved Job Skills', items: ['Jest'] },
       { category: 'Missing Job Requirements', items: ['5 years experience'] }
     ]
@@ -45,13 +51,14 @@ test('removeRequirementTextFromSkills preserves approved skills inside standard 
 
   const cleaned = removeRequirementTextFromSkills(
     resume,
-    'JavaScript, Python, React.js developer',
+    'JavaScript, Python, React, CSS, Node, REST API developer',
     ['TypeScript', 'Redux Toolkit', 'Jest']
   );
 
   assert.deepEqual(cleaned.skills, [
-    { category: 'Languages', items: ['JavaScript', 'TypeScript', 'Python'] },
-    { category: 'Frontend', items: ['React.js', 'Redux Toolkit'] }
+    { category: 'Languages', items: ['JavaScript', 'TypeScript', 'Python', 'CSS3'] },
+    { category: 'Frontend', items: ['React.js', 'Redux Toolkit'] },
+    { category: 'Backend', items: ['Node.js', 'REST APIs'] }
   ]);
 });
 
@@ -71,26 +78,64 @@ test('mergeApprovedMissingSkills routes skills into proper ATS categories withou
     'Redux Toolkit',
     'Jest',
     'OAuth',
-    'Linux/Unix'
+    'Linux/Unix',
+    'SDLC'
   ]);
 
   const categories = merged.skills.map((group) => group.category);
   assert.ok(!categories.includes('User-Approved Job Skills'));
 
-  const languages = merged.skills.find((group) => group.category === 'Languages');
-  assert.deepEqual(languages.items, ['JavaScript', 'Python', 'TypeScript']);
+  assert.deepEqual(
+    merged.skills.find((group) => group.category === 'Languages').items,
+    ['JavaScript', 'Python', 'TypeScript']
+  );
+  assert.deepEqual(
+    merged.skills.find((group) => group.category === 'Frontend').items,
+    ['React.js', 'Material UI', 'Redux Toolkit']
+  );
+  assert.deepEqual(
+    merged.skills.find((group) => group.category === 'Backend').items,
+    ['Node.js', 'Express.js', 'OAuth']
+  );
+  assert.deepEqual(
+    merged.skills.find((group) => group.category === 'Testing & Quality').items,
+    ['Jest']
+  );
+  assert.deepEqual(
+    merged.skills.find((group) => group.category === 'Cloud & DevOps').items,
+    ['Linux/Unix']
+  );
+  assert.deepEqual(
+    merged.skills.find((group) => group.category === 'Practices & Methodologies').items,
+    ['SDLC']
+  );
+});
 
-  const frontend = merged.skills.find((group) => group.category === 'Frontend');
-  assert.deepEqual(frontend.items, ['React.js', 'Material UI', 'Redux Toolkit']);
+test('reconcileAnalysisSkills catches JD skills omitted by AI and removes false-missing covered skills', () => {
+  const resumeText = 'Built React.js, Node.js, JWT Authentication, D3.js, and Git projects.';
+  const jobDescription = 'Requires React.js, TypeScript, SDLC, Debugging, Data Visualization, and Authentication.';
 
-  const backend = merged.skills.find((group) => group.category === 'Backend');
-  assert.deepEqual(backend.items, ['Node.js', 'Express.js', 'OAuth']);
+  const reconciled = reconcileAnalysisSkills(
+    {
+      matchedTechnicalSkills: ['React.js', 'Node.js'],
+      missingRequiredSkills: ['TypeScript', 'Authentication', 'Data Visualization']
+    },
+    resumeText,
+    jobDescription
+  );
 
-  const testing = merged.skills.find((group) => group.category === 'Testing & Quality');
-  assert.deepEqual(testing.items, ['Jest']);
+  assert.ok(!reconciled.missingRequiredSkills.includes('Authentication'));
+  assert.ok(!reconciled.missingRequiredSkills.includes('Data Visualization'));
+  assert.ok(reconciled.missingRequiredSkills.includes('TypeScript'));
+  assert.ok(reconciled.missingRequiredSkills.includes('SDLC'));
+  assert.ok(reconciled.missingRequiredSkills.includes('Debugging'));
+});
 
-  const cloudOrTools = merged.skills.find((group) => group.category === 'Cloud & DevOps');
-  assert.deepEqual(cloudOrTools.items, ['Linux/Unix']);
+test('atsSkillCatalog detects and matches aliases accurately', () => {
+  const detected = extractAtsSkillsFromText('Must know MUI, SCSS, NextJS, OAuth 2.0, and SDLC.');
+  assert.deepEqual(detected, ['SCSS/Sass', 'Next.js', 'Material UI (MUI)', 'OAuth', 'SDLC']);
+  assert.equal(isSkillSupportedInText('Material UI (MUI)', 'Frontend: React.js, MUI'), true);
+  assert.equal(isSkillSupportedInText('PostgreSQL', 'Database: Postgres'), true);
 });
 
 test('classifySkillCategory maps common technologies to standard ATS buckets', () => {
@@ -99,6 +144,7 @@ test('classifySkillCategory maps common technologies to standard ATS buckets', (
   assert.equal(classifySkillCategory('OAuth').category, 'Backend');
   assert.equal(classifySkillCategory('Jest').category, 'Testing & Quality');
   assert.equal(classifySkillCategory('Docker').category, 'Cloud & DevOps');
+  assert.equal(classifySkillCategory('SDLC').category, 'Practices & Methodologies');
 });
 
 test('getThinkingConfigForModel disables heavy thinking for fast JSON responses', () => {
