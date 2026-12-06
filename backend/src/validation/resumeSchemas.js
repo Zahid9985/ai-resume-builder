@@ -62,7 +62,8 @@ const analyzeRequestSchema = z.object({
 
 const generateRequestSchema = analyzeRequestSchema.extend({
   analysis: analysisResponseSchema.optional(),
-  addMissingSkills: z.boolean().default(false)
+  addMissingSkills: z.boolean().default(false),
+  approvedMissingSkills: z.array(z.string().trim().min(1).max(80)).max(100).optional()
 });
 
 const pdfRequestSchema = z.object({

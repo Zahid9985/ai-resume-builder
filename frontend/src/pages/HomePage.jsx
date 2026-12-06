@@ -33,7 +33,7 @@ export default function HomePage({ workflow, updateWorkflow, onComplete }) {
       setError(getErrorMessage(err));
     } finally {
       const visibleFor = Date.now() - startedAt;
-      if (visibleFor < 4000) await new Promise((resolve) => window.setTimeout(resolve, 4000 - visibleFor));
+      if (visibleFor < 500) await new Promise((resolve) => window.setTimeout(resolve, 500 - visibleFor));
       setUploading(false);
     }
   }

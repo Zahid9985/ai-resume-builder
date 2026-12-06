@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Wand2 } from 'lucide-react';
+import { ArrowLeft, Check, Wand2 } from 'lucide-react';
 import Button from '../components/Button.jsx';
 import MetricCard from '../components/MetricCard.jsx';
 import Panel from '../components/Panel.jsx';
@@ -32,9 +32,11 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
   const [error, setError] = useState('');
   const [allowMissingSkills, setAllowMissingSkills] = useState(false);
   const [showPermissionDialog, setShowPermissionDialog] = useState(false);
+  const [selectedMissingSkills, setSelectedMissingSkills] = useState([]);
   const analysis = workflow.analysis;
+  const missingSkillsList = analysis?.missingRequiredSkills || [];
 
-  async function executeGenerate(addMissingSkills) {
+  async function executeGenerate(addMissingSkills, approvedMissingSkills = []) {
     setError('');
     setLoading(true);
     try {
@@ -43,6 +45,7 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
         jobDescription: workflow.jobDescription,
         analysis,
         addMissingSkills,
+        approvedMissingSkills: addMissingSkills ? approvedMissingSkills : [],
         masterResumeId: workflow.masterResumeId,
         analysisId: workflow.analysisId
       });
@@ -56,11 +59,20 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
   }
 
   function handleGenerate() {
-    if (allowMissingSkills) {
+    if (allowMissingSkills && missingSkillsList.length > 0) {
+      setSelectedMissingSkills(missingSkillsList);
       setShowPermissionDialog(true);
       return;
     }
-    executeGenerate(false);
+    executeGenerate(false, []);
+  }
+
+  function toggleSkillSelection(skill) {
+    setSelectedMissingSkills((current) =>
+      current.includes(skill)
+        ? current.filter((item) => item !== skill)
+        : [...current, skill]
+    );
   }
 
   if (!analysis) {
@@ -94,7 +106,7 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
           <div className="folio-score-ring" style={{ '--score': `${Math.max(0, Math.min(100, Number(analysis.matchScore) || 0))}%` }}><span>{analysis.matchScore}<small>%</small></span></div>
         </div>
         <MetricCard title="Shared strengths" value={analysis.matchedTechnicalSkills?.length || 0} detail="Skills found in both" />
-        <MetricCard title="Open questions" value={analysis.missingRequiredSkills?.length || 0} detail="Requirements to address honestly" />
+        <MetricCard title="Open questions" value={missingSkillsList.length} detail="Requirements to address honestly" />
       </div>
 
       <Panel className="folio-rationale mt-4 p-5 sm:p-6">
@@ -104,7 +116,7 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
 
       <div className="folio-insight-grid mt-4 grid gap-4 lg:grid-cols-2">
         <InsightBlock title="Matched technical skills" items={analysis.matchedTechnicalSkills} tone="good" />
-        <InsightBlock title="Missing required skills" items={analysis.missingRequiredSkills} tone="warn" />
+        <InsightBlock title="Missing required skills" items={missingSkillsList} tone="warn" />
         <BulletBlock title="Relevant experience" items={analysis.relevantWorkExperience} />
         <BulletBlock title="Missing job requirements" items={analysis.missingJobRequirements} />
         <BulletBlock title="Strengths" items={analysis.strengths} />
@@ -121,11 +133,14 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
             type="checkbox"
             className="mt-1"
             checked={allowMissingSkills}
+            disabled={missingSkillsList.length === 0}
             onChange={(event) => setAllowMissingSkills(event.target.checked)}
           />
           <span>
             <strong className="block text-amber-900">Add missing skills only with my approval</strong>
-            Allow this tool to add missing job-description skills to the draft. Experience, achievements, degrees, and certifications will not be invented.
+            {missingSkillsList.length > 0
+              ? 'Choose which missing job-description skills to integrate cleanly into your Technical Skills categories. Experience, achievements, degrees, and certifications will not be invented.'
+              : 'All detected technical skills from the job description are already covered in your resume.'}
           </span>
         </label>
         <div className="flex flex-col items-end gap-2">
@@ -142,13 +157,50 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
           <Panel className="w-full max-w-lg p-6">
             <h3 id="missing-skills-title" className="text-xl font-black text-ink">Confirm missing-skill additions</h3>
             <p className="mt-2 text-sm leading-6 text-slate-600">
-              These skills appear in the job description and are not supported by your original resume:
+              Select the job-description skills you allow us to integrate into your Technical Skills categories for better ATS alignment:
             </p>
-            <div className="mt-4 max-h-48 overflow-y-auto">
-              <TagList items={analysis.missingRequiredSkills} tone="warn" />
+            <div className="mt-3 flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Selected {selectedMissingSkills.length} of {missingSkillsList.length}</span>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  className="text-ink underline"
+                  onClick={() => setSelectedMissingSkills(missingSkillsList)}
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  className="text-slate-600 underline"
+                  onClick={() => setSelectedMissingSkills([])}
+                >
+                  Clear
+                </button>
+              </div>
             </div>
-            <p className="mt-4 text-sm font-semibold text-slate-700">
-              Do you allow them to be added as skills in the tailored draft?
+            <div className="mt-3 flex max-h-56 flex-wrap gap-2 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3">
+              {missingSkillsList.map((skill) => {
+                const selected = selectedMissingSkills.includes(skill);
+                return (
+                  <button
+                    key={skill}
+                    type="button"
+                    onClick={() => toggleSkillSelection(skill)}
+                    aria-pressed={selected}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition ${
+                      selected
+                        ? 'border-amber-500 bg-amber-100 text-amber-950'
+                        : 'border-slate-300 bg-white text-slate-500 line-through'
+                    }`}
+                  >
+                    {selected ? <Check size={12} strokeWidth={2.5} /> : null}
+                    {skill}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-4 text-xs leading-5 text-slate-600">
+              Approved skills are placed into matching ATS categories (such as Languages, Frontend, Backend, or Testing) without inventing work experience.
             </p>
             <div className="mt-5 flex justify-end gap-3">
               <Button
@@ -156,19 +208,20 @@ export default function AnalysisPage({ workflow, updateWorkflow, onBuild, onBack
                 onClick={() => {
                   setShowPermissionDialog(false);
                   setAllowMissingSkills(false);
-                  executeGenerate(false);
+                  executeGenerate(false, []);
                 }}
               >
                 No, keep factual
               </Button>
               <Button
                 variant="accent"
+                disabled={selectedMissingSkills.length === 0}
                 onClick={() => {
                   setShowPermissionDialog(false);
-                  executeGenerate(true);
+                  executeGenerate(true, selectedMissingSkills);
                 }}
               >
-                Yes, add them
+                Yes, add selected ({selectedMissingSkills.length})
               </Button>
             </div>
           </Panel>
