@@ -707,7 +707,8 @@ Common errors:
 | Status | Cause |
 |---:|---|
 | 400 | Invalid resume JSON or unsupported template. |
-| 500 | Puppeteer cannot launch a browser. Set `PUPPETEER_EXECUTABLE_PATH` if needed. |
+| 503 | The bundled browser is missing. Reinstall backend dependencies or set `PUPPETEER_EXECUTABLE_PATH`. |
+| 502 | Puppeteer could not launch the browser or render the resume. Check backend logs. |
 
 ## Project Structure
 
@@ -813,7 +814,7 @@ ai-resume/
 - npm 10+ recommended.
 - MongoDB local instance or MongoDB Atlas connection string.
 - Google Gemini API key.
-- Chrome/Chromium for PDF generation if Puppeteer does not download its bundled browser.
+- The backend install step downloads Chrome for Testing through Puppeteer for PDF generation.
 
 ### 1. Clone The Repository
 
@@ -882,7 +883,8 @@ Notes:
 
 - Do not commit `.env` files.
 - `GEMINI_API_KEY` must stay on the backend.
-- If Puppeteer was installed with browser download disabled, set `PUPPETEER_EXECUTABLE_PATH` to Chrome or Chromium before PDF export.
+- Backend dependency installation runs `puppeteer browsers install chrome` to provision the browser required for PDF export.
+- Set `PUPPETEER_EXECUTABLE_PATH` only if you want to use a separately installed Chrome or Chromium executable.
 
 ### 5. Configure Frontend Environment
 

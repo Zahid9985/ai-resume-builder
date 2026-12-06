@@ -58,7 +58,7 @@ The frontend dev server runs on port 5173 and proxies `/api` to `http://127.0.0.
 - Multer handles PDF/DOCX upload validation and temporary file storage.
 - `pdf-parse` extracts PDF text; Mammoth extracts DOCX raw text.
 - `@google/genai` calls Gemini using the configured model and requests JSON responses.
-- Puppeteer renders sanitized HTML into an A4 PDF. The service locates a configured, bundled, or common system Chrome/Chromium executable. It converts Puppeteer's `Uint8Array` output to a Node `Buffer` before Express sends it as `application/pdf`.
+- Puppeteer renders sanitized HTML into an A4 PDF. Backend installation provisions Chrome for Testing; the service can also use a configured or common system Chrome/Chromium executable. It converts Puppeteer's `Uint8Array` output to a Node `Buffer` before Express sends it as `application/pdf`.
 - Helmet, CORS configuration, and `express-rate-limit` are installed in the API middleware stack.
 
 ### Data and persistence
