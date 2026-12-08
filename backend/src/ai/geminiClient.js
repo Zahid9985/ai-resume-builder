@@ -2,7 +2,8 @@ const { GoogleGenAI } = require('@google/genai');
 const { env } = require('../config/env');
 const { AppError } = require('../utils/AppError');
 
-const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 25000;
+const TOTAL_BUDGET_MS = 75000;
 let cachedClient = null;
 let cachedApiKey = null;
 
@@ -24,6 +25,10 @@ function getProviderMessage(error) {
   } catch {
     return error.message;
   }
+}
+
+function isTimeoutError(error) {
+  return Boolean(error?.isTimeout || error?.name === 'AbortError' || /abort|timed out/i.test(error?.message || ''));
 }
 
 function getGeminiClient() {
@@ -49,9 +54,18 @@ function getThinkingConfigForModel(model) {
   return undefined;
 }
 
-async function callModelOnce(client, model, prompt, useThinkingConfig = true) {
+function getCandidateModels() {
+  return [...new Set([
+    env.GEMINI_MODEL,
+    env.GEMINI_FALLBACK_MODEL,
+    env.GEMINI_SECONDARY_FALLBACK_MODEL,
+    'gemini-3.5-flash-lite',
+    'gemini-3.5-flash'
+  ].filter(Boolean))];
+}
+
+async function callModelOnce(client, model, prompt, useThinkingConfig = true, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   const thinkingConfig = useThinkingConfig ? getThinkingConfigForModel(model) : undefined;
   const config = {
     responseMimeType: 'application/json',
@@ -60,36 +74,45 @@ async function callModelOnce(client, model, prompt, useThinkingConfig = true) {
     ...(thinkingConfig ? { thinkingConfig } : {})
   };
 
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      const timeoutError = new Error(`Model ${model} timed out after ${timeoutMs} ms`);
+      timeoutError.isTimeout = true;
+      reject(timeoutError);
+    }, timeoutMs);
+  });
+
   try {
-    const response = await client.models.generateContent({
-      model,
-      contents: prompt,
-      config
-    });
+    const response = await Promise.race([
+      client.models.generateContent({ model, contents: prompt, config }),
+      timeoutPromise
+    ]);
     if (typeof response.text !== 'string' || !response.text.trim()) {
       throw new AppError('The AI service returned an empty response. Please try again.', 502);
     }
     return response.text;
   } finally {
-    clearTimeout(timeout);
+    clearTimeout(timer);
   }
 }
 
 async function generateJsonFromGemini(prompt) {
   const client = getGeminiClient();
-  const models = [...new Set([
-    env.GEMINI_MODEL,
-    env.GEMINI_FALLBACK_MODEL,
-    env.GEMINI_SECONDARY_FALLBACK_MODEL
-  ].filter(Boolean))];
+  const models = getCandidateModels();
+  const startedAt = Date.now();
   let lastError;
-  const retryableModels = [];
+  const fastRetryModels = [];
 
-  // Fail over across models immediately instead of burning retries on an overloaded/slow model.
   for (let index = 0; index < models.length; index += 1) {
+    const remainingBudget = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+    if (remainingBudget <= 2000) break;
+
     const model = models[index];
+    const attemptTimeout = Math.min(REQUEST_TIMEOUT_MS, remainingBudget);
     try {
-      const text = await callModelOnce(client, model, prompt, true);
+      const text = await callModelOnce(client, model, prompt, true, attemptTimeout);
       if (index > 0) {
         console.info(`[Gemini] Fallback model ${model} returned a response.`);
       }
@@ -99,20 +122,26 @@ async function generateJsonFromGemini(prompt) {
 
       const providerStatus = getProviderStatus(error);
       const providerMessage = getProviderMessage(error);
-      const isTimeout = error?.name === 'AbortError' || /abort/i.test(error?.message || '');
+      const isTimeout = isTimeoutError(error);
 
-      // If a model rejects thinkingConfig with 400, retry that model immediately without thinkingConfig.
       if (providerStatus === 400 && /thinking/i.test(providerMessage)) {
-        try {
-          return await callModelOnce(client, model, prompt, false);
-        } catch (retryErr) {
-          if (retryErr instanceof AppError) throw retryErr;
+        const retryBudget = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+        if (retryBudget > 2000) {
+          try {
+            return await callModelOnce(client, model, prompt, false, Math.min(REQUEST_TIMEOUT_MS, retryBudget));
+          } catch (retryErr) {
+            if (retryErr instanceof AppError) throw retryErr;
+          }
         }
       }
 
       lastError = { providerStatus, providerMessage, isTimeout };
-      const retryable = isTimeout || providerStatus === 429 || providerStatus === 503 ||
-        providerStatus >= 500 || providerStatus === undefined;
+      const retryable = !isTimeout && (
+        providerStatus === 429 ||
+        providerStatus === 503 ||
+        providerStatus >= 500 ||
+        providerStatus === undefined
+      );
 
       console.warn('[Gemini API issue]', {
         status: providerStatus,
@@ -122,15 +151,18 @@ async function generateJsonFromGemini(prompt) {
         retryable
       });
 
-      if (retryable) retryableModels.push(model);
+      if (retryable) fastRetryModels.push(model);
     }
   }
 
-  // One quick second pass only if all models failed with transient issues.
-  for (const model of retryableModels) {
-    await delay(500);
+  // Only retry fast transient HTTP errors; never burn extra budget re-running timed-out models.
+  for (const model of fastRetryModels) {
+    const remainingBudget = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+    if (remainingBudget <= 3000) break;
+
+    await delay(400);
     try {
-      const text = await callModelOnce(client, model, prompt, true);
+      const text = await callModelOnce(client, model, prompt, true, Math.min(REQUEST_TIMEOUT_MS, remainingBudget - 400));
       console.info(`[Gemini] ${model} succeeded on retry pass.`);
       return text;
     } catch (error) {
@@ -138,7 +170,7 @@ async function generateJsonFromGemini(prompt) {
       lastError = {
         providerStatus: getProviderStatus(error),
         providerMessage: getProviderMessage(error),
-        isTimeout: error?.name === 'AbortError'
+        isTimeout: isTimeoutError(error)
       };
     }
   }
@@ -162,4 +194,9 @@ async function generateJsonFromGemini(prompt) {
   throw new AppError('Could not get a response from the AI service. Check the backend logs and try again.', 502);
 }
 
-module.exports = { generateJsonFromGemini, getThinkingConfigForModel };
+module.exports = {
+  generateJsonFromGemini,
+  getThinkingConfigForModel,
+  getCandidateModels,
+  isTimeoutError
+};

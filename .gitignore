@@ -6,4 +6,5 @@ coverage/
 .env.local
 backend/uploads/
 backend/temp/
+backend/.cache/
 *.log

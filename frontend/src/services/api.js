@@ -11,6 +11,7 @@ api.interceptors.response.use(
     const config = error.config;
     if (!config) throw error;
     const shouldRetryNetwork = !error.response &&
+      error.code !== 'ECONNABORTED' &&
       String(config.url || '').startsWith('/resumes/');
     const retryCount = config.__localRetryCount || 0;
     if (shouldRetryNetwork && retryCount < 2) {

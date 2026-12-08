@@ -4,7 +4,9 @@ const { env } = require('./env');
 async function connectDatabase() {
   if (env.NODE_ENV === 'test') return null;
   try {
-    await mongoose.connect(env.MONGODB_URI);
+    await mongoose.connect(env.MONGODB_URI, {
+      serverSelectionTimeoutMS: 5000
+    });
     console.log('MongoDB connected');
     return mongoose.connection;
   } catch (error) {

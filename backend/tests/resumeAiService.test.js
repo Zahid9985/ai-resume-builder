@@ -11,7 +11,12 @@ const {
   extractAtsSkillsFromText,
   isSkillSupportedInText
 } = require('../src/services/atsSkillCatalog');
-const { getThinkingConfigForModel } = require('../src/ai/geminiClient');
+const {
+  getThinkingConfigForModel,
+  getCandidateModels,
+  isTimeoutError
+} = require('../src/ai/geminiClient');
+const { getLaunchArgs } = require('../src/services/pdfService');
 
 test('sanitizeSkillList filters filler phrases and deduplicates variants', () => {
   const result = sanitizeSkillList([
@@ -151,4 +156,26 @@ test('getThinkingConfigForModel disables heavy thinking for fast JSON responses'
   assert.deepEqual(getThinkingConfigForModel('gemini-3.5-flash'), { thinkingBudget: 0 });
   assert.deepEqual(getThinkingConfigForModel('gemini-3.6-flash'), { thinkingLevel: 'MINIMAL' });
   assert.equal(getThinkingConfigForModel('gemini-3.5-flash-lite'), undefined);
+});
+
+test('getCandidateModels always includes fast fallback models without duplicates', () => {
+  const models = getCandidateModels();
+  assert.ok(models.includes('gemini-3.5-flash-lite'));
+  assert.ok(models.includes('gemini-3.5-flash'));
+  assert.equal(new Set(models).size, models.length);
+});
+
+test('isTimeoutError detects AbortError and explicit timeout errors', () => {
+  assert.equal(isTimeoutError({ isTimeout: true }), true);
+  assert.equal(isTimeoutError({ name: 'AbortError', message: 'This operation was aborted' }), true);
+  assert.equal(isTimeoutError({ message: 'Model timed out after 25000 ms' }), true);
+  assert.equal(isTimeoutError({ status: 503, message: 'Service Unavailable' }), false);
+});
+
+test('getLaunchArgs includes container-safe flags for Render', () => {
+  const args = getLaunchArgs('linux');
+  assert.ok(args.includes('--no-sandbox'));
+  assert.ok(args.includes('--disable-setuid-sandbox'));
+  assert.ok(args.includes('--disable-dev-shm-usage'));
+  assert.ok(args.includes('--no-zygote'));
 });

@@ -18,6 +18,7 @@ const resumeRoutes = require('./routes/resumeRoutes');
 const healthRoutes = require('./routes/healthRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Allowed frontend origins
 const allowedOrigins = new Set([
